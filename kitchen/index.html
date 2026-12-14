@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#422214" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://milktea.mdmsportal.uk; connect-src 'self' https://milktea.mdmsportal.uk; base-uri 'self'; object-src 'none'; form-action 'self'"
+    />
+    <title>BOBA &amp; SLICE • Kitchen</title>
+    <link rel="manifest" href="app.webmanifest" />
+    <link rel="icon" href="icon-192.png" />
+    <link rel="apple-touch-icon" href="icon-192.png" />
+    <link rel="stylesheet" href="../styles.css" />
+    <script defer src="../assets/icons.js"></script>
+    <script defer src="../core.js"></script>
+    <script defer src="../shop.js"></script>
+    <script defer src="../operations.js"></script>
+    <script defer src="../admin.js"></script>
+    <script defer src="../app.js"></script>
+  </head>
+  <body data-role="kitchen">
+    <div id="connection" role="status"></div>
+    <div id="app">
+      <div class="loading" aria-label="Loading">
+        <img src="../assets/mark.svg" alt="Boba &amp; Slice" />
+        <div></div>
+        <div></div>
+      </div>
+    </div>
+    <dialog id="modal" aria-labelledby="modalTitle"></dialog>
+    <dialog id="more" aria-label="More navigation"></dialog>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>
