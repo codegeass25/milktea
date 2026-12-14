@@ -32,17 +32,17 @@ function counterPage() {
           ? o.blocked
           : f === 'History'
             ? ['Completed', 'Cancelled'].includes(o.state)
-            : o.state === f,
+            : o.state === f && !pendingExecution(o),
       )
   }
-  if (page === 'Kitchen') rows = rows.filter((o) => ['Confirmed', 'Preparing', 'Ready'].includes(o.state))
+  if (page === 'Kitchen') rows = rows.filter(kitchenJob)
   if (page === 'Delivery')
     rows = rows.filter(
       (o) =>
         o.mode === 'Delivery' &&
         (orderFilter === 'History'
           ? ['Completed', 'Cancelled'].includes(o.state)
-          : !['Completed', 'Cancelled'].includes(o.state)),
+          : isOpenOrder(o) && o.delivery !== 'Returned' && (!pendingExecution(o) || needsReturn(o))),
     )
   if (page === 'Payments')
     rows = rows.filter(
@@ -88,8 +88,10 @@ function posOrder(o) {
   if (o.remit === 'Submitted') actions += btn('Accept COD', 'remit', o.id, 'success', 'Wallet')
   if (o.blocked) {
     actions += badge(o.exception.type + ' · ' + o.exception.status)
-    if (o.exception.status === 'Approved')
-      actions += btn('Execute ' + o.exception.type, 'execute', o.id, 'danger')
+    if (pendingExecution(o)) {
+      if (needsReturn(o) || ['Pending', 'Submitted'].includes(o.remit)) actions += badge(pendingText(o))
+      else actions += btn('Execute ' + o.exception.type, 'execute', o.id, 'danger')
+    }
   } else {
     if (o.state === 'New') {
       if (o.payment !== 'Rejected')
@@ -110,7 +112,7 @@ function posOrder(o) {
       actions += btn(o.payment === 'Paid' ? 'Request refund' : 'Request void', 'request', o.id, 'text')
   }
   return tile(
-    number(o.id) + ' ' + badge(o.state),
+    number(o.id) + ' ' + orderStatus(o),
     stack(
       row(
         '<b>' +
@@ -222,7 +224,14 @@ clicks.execute = (id) =>
     'Execute ' + order(id).exception.type,
     receipt(order(id)) +
       field('Execution note or refund reference', 'note') +
-      tick('I have completed any required refund to the customer', 'confirmed', false, true) +
+      tick(
+        order(id).exception.type === 'Void'
+          ? 'I confirm this unpaid order should be voided'
+          : 'I have completed the required customer refund',
+        'confirmed',
+        false,
+        true,
+      ) +
       submit('Record execution', 'Check', 'danger wide'),
     'execute|' + id,
   )
@@ -388,7 +397,7 @@ function ticket(o) {
       if (!tasks.length) return ''
       return (
         `<div class="line">${photo(l.image)}<div><b>${h(l.name)}</b><small>${h(l.options.join(' · '))}</small><b class="accent">${h(l.note)}</b></div>${badge('×' + l.qty)}</div>` +
-        (o.state === 'Preparing'
+        (o.state === 'Preparing' && !o.blocked
           ? bar(
               tasks
                 .map((t) =>
@@ -459,11 +468,13 @@ function kitchenPage() {
       inventoryList() +
       shortageList()
     )
-  const rows = S.orders.filter(
-    (o) =>
-      !page.includes('Station') ||
-      o.lines.some((l) => l.tasks.includes(page.startsWith('Pizza') ? 'Pizza' : 'Milk tea')),
-  )
+  const rows = S.orders
+    .filter((o) => page === 'History' || kitchenJob(o))
+    .filter(
+      (o) =>
+        !page.includes('Station') ||
+        o.lines.some((l) => l.tasks.includes(page.startsWith('Pizza') ? 'Pizza' : 'Milk tea')),
+    )
   if (page === 'History')
     return (
       titleRow('Completed tickets') +
@@ -509,7 +520,8 @@ forms.ready = (d, f, id) =>
   send('ready', { id: +id, quality: !!d.quality, packed: !!d.packed }, 'Ready for handover')
 function deliveryCard(o) {
   let controls = ''
-  if (o.blocked && o.delivery !== 'Failed') controls = badge('Under review')
+  if (o.blocked && o.delivery !== 'Failed')
+    controls = pendingExecution(o) ? badge(pendingText(o)) : badge('Under review')
   else if (!o.mine) controls = btn('Accept delivery', 'accept', o.id, 'success wide', 'Check')
   else if (o.delivery === 'Assigned')
     controls =
@@ -527,21 +539,22 @@ function deliveryCard(o) {
   if (o.remit === 'Pending')
     controls += btn('Submit remittance', 'submitRemit', o.id, 'primary wide', 'Wallet')
   if (o.pod) controls += btn('Delivery proof', 'proof', o.id + '|pod')
-  const contact = o.address
-    ? stack(
-        '<b>' +
-          h(o.name) +
-          '</b><p>' +
-          h(o.address) +
-          (o.landmark ? '<br>' + h(o.landmark) : '') +
-          '</p><small>' +
-          h(o.instructions) +
-          '</small>' +
-          bar(
-            `<a class="button soft" href="tel:${h(o.phone)}">${icon('Phone')} Call</a><a class="button soft" href="sms:${h(o.phone)}">${icon('MessageCircle')} SMS</a>${btn('Navigate', 'navigateTrip', o.id, 'primary', 'Navigation')}`,
-          ),
-      )
-    : ''
+  const contact =
+    o.address && riderJob(o) && !o.blocked
+      ? stack(
+          '<b>' +
+            h(o.name) +
+            '</b><p>' +
+            h(o.address) +
+            (o.landmark ? '<br>' + h(o.landmark) : '') +
+            '</p><small>' +
+            h(o.instructions) +
+            '</small>' +
+            bar(
+              `<a class="button soft" href="tel:${h(o.phone)}">${icon('Phone')} Call</a><a class="button soft" href="sms:${h(o.phone)}">${icon('MessageCircle')} SMS</a>${btn('Navigate', 'navigateTrip', o.id, 'primary', 'Navigation')}`,
+            ),
+        )
+      : ''
   return tile(
     number(o.id),
     stack(
@@ -554,25 +567,35 @@ function deliveryCard(o) {
         '</details>' +
         row('Delivery fee', cash(o.fee)) +
         row(
-          o.method === 'COD' ? (o.payment === 'Paid' ? 'COD collected' : 'COD to collect') : 'Prepaid',
-          cash(o.total),
+          o.payment === 'Refunded'
+            ? 'Refunded'
+            : o.payment === 'Voided'
+              ? 'Voided · No cash due'
+              : o.method === 'COD'
+                ? o.payment === 'Paid'
+                  ? 'COD collected'
+                  : o.blocked || ['Returned', 'Failed'].includes(o.delivery)
+                    ? 'COD on hold'
+                    : 'COD to collect'
+                : 'Prepaid',
+          cash(o.payment === 'Voided' ? 0 : o.total),
           'total',
         ) +
         (o.remit && o.remit !== '—' ? row('Remittance', badge(o.remit)) : '') +
         contact +
         controls,
     ),
-    badge(o.state),
+    orderStatus(o),
   )
 }
 function riderPage() {
   const s = S.me,
     all = S.orders,
-    available = all.filter((o) => !o.mine),
+    available = all.filter((o) => !o.mine && !o.blocked && riderJob(o)),
     own = all.filter((o) => o.mine)
   const completed = own.filter((o) => o.state === 'Completed'),
     today = completed.filter((o) => day(o.completedAt) === day())
-  const active = own.filter((o) => !['Completed', 'Cancelled'].includes(o.state))
+  const active = own.filter(riderJob)
   const remit = own.filter((o) => ['Pending', 'Submitted'].includes(o.remit))
   const rows =
     page === 'Home'
@@ -581,7 +604,7 @@ function riderPage() {
         ? active
         : page === 'Remittance'
           ? remit
-          : own.filter((o) => ['Completed', 'Cancelled'].includes(o.state))
+          : own.filter((o) => !riderJob(o))
   if (page === 'Profile')
     return tile(
       'Profile',
@@ -646,23 +669,283 @@ for (const [a, t] of Object.entries({
         }),
     )
 }
+// Proof belongs to one delivery dialog. No camera stream survives it.
+const proofCameraIcon =
+  '<svg class="icon" aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M3 6h4l2-3h6l2 3h4a1 1 0 0 1 1 1v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/></svg>'
 clicks.deliver = (id) => {
   const o = order(id)
+  if (!o?.mine || o.blocked || o.delivery !== 'On the way')
+    throw Error('This delivery has changed. Refresh and check your jobs.')
   pop(
     'Complete delivery',
-    (o.method === 'COD'
-      ? row('Collect COD', cash(o.total)) +
-        moneyField('Cash received', 'tender') +
-        '<div id="change" class="total"></div>'
-      : badge('Paid')) +
-      fileField('Proof of delivery', 'pod', true) +
+    '<div class="pod-order"><div class="line">' +
+      photo(o.lines[0].image) +
+      '<div><b>' +
+      o.lines[0].qty +
+      ' × ' +
+      h(o.lines[0].name) +
+      (o.lines.length > 1 ? ' + ' + (o.lines.length - 1) + ' more' : '') +
+      '</b><small>' +
+      h(o.address || o.zone) +
+      '</small></div><b>' +
+      number(id) +
+      '</b></div>' +
+      (o.method === 'COD'
+        ? row('COD to collect', '<strong>' + cash(o.total) + '</strong>') +
+          moneyField(
+            'Cash received',
+            'tender',
+            '',
+            'inputmode="decimal" placeholder="0.00" required min="' + (o.total / 100).toFixed(2) + '"',
+          ) +
+          '<div id="change" class="total"></div>'
+        : row('Prepaid', badge('Paid'))) +
+      '</div>' +
+      `<div class="pod-box">
+      <div class="row"><b>Proof of delivery</b><small class="pod-required">Required</small></div>
+      <input type="file" name="pod" hidden accept="image/jpeg,image/png,image/webp" aria-label="Upload delivery photo">
+      <div class="pod-preview" hidden>
+        <img alt="Delivery photo preview">
+        <div class="row"><b>${icon('CircleCheck', 18)} Photo ready</b><button type="button" class="text" data-proof="remove">Remove</button></div>
+      </div>
+      <div class="pod-options">
+        <button type="button" data-proof="open" class="primary">${proofCameraIcon}<div><span>Take photo</span><small>Rear camera only</small></div></button>
+        <button type="button" data-proof="upload" class="soft"><svg class="icon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m3 17 5-5 4 4 4-5 5 6"/></svg><span>Upload photo</span></button>
+        <small class="pod-hint">JPG, PNG or WebP · Large photos are resized</small>
+      </div>
+      <div class="pod-camera" hidden>
+        <video playsinline muted autoplay aria-label="Rear camera preview"></video>
+        <div class="pod-options">
+          <button type="button" class="soft" data-proof="cancel">Cancel</button>
+          <button type="button" class="primary" data-proof="capture" disabled>${proofCameraIcon} Capture</button>
+        </div>
+      </div>
+      <small role="status" aria-live="polite" class="pod-message"></small>
+    </div>
+    <small class="pod-privacy">${icon('ShieldCheck', 18)} Photograph the package at the drop-off. Avoid faces and private details.</small>` +
       submit('Mark delivered', 'Check', 'success wide'),
     'deliver|' + id,
+    'delivery-proof',
   )
+  attachProof($('form', modal), o)
 }
-forms.deliver = async (d, f, id) =>
-  send(
-    'deliver',
-    { id: +id, pod: await upload(d.pod, 'delivery'), tender: cents(d.tender) },
-    'Delivery complete',
-  )
+
+function attachProof(f, o) {
+  const q = (selector) => $(selector, f)
+  const camera = q('.pod-camera'),
+    video = q('video'),
+    picker = f.elements.pod
+  const preview = q('.pod-preview'),
+    message = q('.pod-message'),
+    capture = q('[data-proof=capture]')
+  const submitBtn = q('[type=submit]')
+  const state = (f.deliveryProof = { file: null, uploaded: '', saving: false })
+  let stream,
+    attempt = 0,
+    url = '',
+    opening = false,
+    reading = false,
+    timer
+  const visible = () => modal.open && f.isConnected
+  const current = (id) => visible() && id === attempt
+  const stop = (s) => s?.getTracks().forEach((t) => t.stop())
+  function ready() {
+    return (
+      state.file &&
+      !opening &&
+      !reading &&
+      !state.saving &&
+      (!f.elements.tender || cents(f.elements.tender.value) >= o.total)
+    )
+  }
+  function sync() {
+    camera.hidden = !opening
+    preview.hidden = opening || !state.file
+    q('.pod-options').hidden = q('.pod-privacy').hidden = q('.pod-order').hidden = submitBtn.hidden = opening
+    f.classList.toggle('has-photo', !!state.file)
+    if (f.elements.tender) f.elements.tender.readOnly = state.saving
+    q('.pod-required').hidden = !!state.file
+    q('[data-proof=open] span').textContent = state.file ? 'Retake' : 'Take photo'
+    q('[data-proof=upload] span').textContent = state.file ? 'Replace' : 'Upload photo'
+    for (const b of $$('[data-proof]', f)) b.disabled = reading || state.saving
+    capture.disabled = !stream || video.readyState < 2 || !video.videoWidth || reading
+    submitBtn.disabled = !ready()
+  }
+  function endCamera(note = '') {
+    attempt++
+    clearTimeout(timer)
+    opening = false
+    stop(stream)
+    stream = null
+    video.srcObject = null
+    message.textContent = note
+    sync()
+  }
+  function setFile(file) {
+    if (url) URL.revokeObjectURL(url)
+    state.file = file
+    state.uploaded = ''
+    url = file ? URL.createObjectURL(file) : ''
+    if (url) q('.pod-preview img').src = url
+    else q('.pod-preview img').removeAttribute('src')
+    picker.value = ''
+    q('.errorline').textContent = ''
+    message.textContent = ''
+    sync()
+  }
+  async function openCamera() {
+    if (
+      !window.isSecureContext ||
+      !navigator.mediaDevices?.getUserMedia ||
+      !navigator.mediaDevices.getSupportedConstraints?.().facingMode
+    )
+      return endCamera('Rear camera unavailable. Open this page over HTTPS on your phone or upload a photo.')
+    const id = ++attempt
+    opening = true
+    message.textContent = 'Allow rear camera access to take a photo.'
+    sync()
+    camera.scrollIntoView({ block: 'nearest' })
+    try {
+      const result = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { exact: 'environment' }, width: { ideal: 1600 }, height: { ideal: 1200 } },
+      })
+      if (!current(id)) return stop(result)
+      if (document.hidden) {
+        stop(result)
+        return pause()
+      }
+      stream = result
+      const track = stream.getVideoTracks()[0]
+      const facing = track?.getSettings?.().facingMode
+      if (!track || (facing && facing !== 'environment')) throw Error('No rear camera')
+      track.onended = () => {
+        if (current(id)) endCamera('Camera stopped. Try again or upload a photo.')
+      }
+      video.muted = true
+      video.srcObject = stream
+      timer = setTimeout(() => {
+        if (current(id) && capture.disabled) endCamera('Camera unavailable. Try again or upload a photo.')
+      }, 10000)
+      await video.play()
+      if (current(id)) {
+        message.textContent = 'Rear camera · Keep the package in the frame.'
+        sync()
+      }
+    } catch (e) {
+      if (current(id))
+        endCamera(
+          e.name === 'NotAllowedError'
+            ? 'Camera access denied. Allow camera access in your browser settings or upload a photo.'
+            : 'Rear camera unavailable. Try again or upload a photo.',
+        )
+    }
+  }
+  video.addEventListener('canplay', sync)
+  async function choose(file) {
+    if (reading || state.saving || opening || !file) return
+    reading = true
+    const id = ++attempt
+    message.textContent = 'Preparing photo…'
+    sync()
+    let temp
+    try {
+      if (file instanceof File) {
+        if (!/^image\/(png|jpeg|webp)$/.test(file.type) || !file.size || file.size > 25 * 1024 * 1024)
+          throw Error('Choose a JPG, PNG or WebP photo up to 25 MB.')
+        const image = new Image()
+        image.src = temp = URL.createObjectURL(file)
+        await image.decode()
+        if (!current(id)) return
+        if (file.size <= 5242880 && image.naturalWidth * image.naturalHeight <= 20000000) return setFile(file)
+        file = photoCanvas(image, image.naturalWidth, image.naturalHeight)
+      }
+      const blob = await new Promise((resolve) => file.toBlob(resolve, 'image/jpeg', 0.9))
+      if (!blob?.size || blob.size > 5242880) throw Error('Choose a smaller image or take a new photo.')
+      if (current(id)) setFile(new File([blob], 'delivery.jpg', { type: 'image/jpeg' }))
+    } catch (e) {
+      if (current(id))
+        message.textContent = e.name === 'Error' ? e.message : 'Cannot read that image. Try another photo.'
+    } finally {
+      if (temp) URL.revokeObjectURL(temp)
+      picker.value = ''
+      reading = false
+      sync()
+    }
+  }
+  function photoCanvas(source, width, height) {
+    const canvas = document.createElement('canvas'),
+      scale = Math.min(1, 1600 / Math.max(width, height))
+    canvas.width = Math.round(width * scale)
+    canvas.height = Math.round(height * scale)
+    canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height)
+    return canvas
+  }
+  f.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-proof]')
+    if (!b || b.disabled || state.saving || reading) return
+    switch (b.dataset.proof) {
+      case 'open':
+        return openCamera()
+      case 'cancel':
+        return endCamera()
+      case 'remove':
+        return setFile(null)
+      case 'upload':
+        return picker.click()
+      case 'capture':
+        if (!stream || !video.videoWidth) return
+        try {
+          const frame = photoCanvas(video, video.videoWidth, video.videoHeight)
+          endCamera()
+          return choose(frame)
+        } catch {
+          endCamera('Could not capture the photo. Try again or upload a photo.')
+        }
+    }
+  })
+  picker.addEventListener('change', () => choose(picker.files[0]))
+  f.addEventListener('input', sync)
+  function pause() {
+    if (opening) endCamera('Camera paused. Tap the camera button to resume.')
+  }
+  function hidden() {
+    if (document.hidden) pause()
+  }
+  function dispose() {
+    if (visible()) return
+    observer.disconnect()
+    modal.removeEventListener('close', dispose)
+    document.removeEventListener('visibilitychange', hidden)
+    window.removeEventListener('pagehide', pause)
+    endCamera()
+    setFile(null)
+  }
+  const observer = new MutationObserver(dispose)
+  observer.observe(modal, { childList: true, attributes: true, attributeFilter: ['open'] })
+  modal.addEventListener('close', dispose)
+  document.addEventListener('visibilitychange', hidden)
+  window.addEventListener('pagehide', pause)
+  state.ready = ready
+  state.sync = sync
+  sync()
+  showChange(f, o.total)
+}
+forms.deliver = async (d, f, id) => {
+  const proof = f.deliveryProof
+  if (!proof.ready()) throw Error('Add a delivery photo and check the amount received.')
+  const message = $('.pod-message', f)
+  proof.saving = true
+  proof.sync()
+  try {
+    message.textContent = 'Uploading proof…'
+    proof.uploaded ||= await upload(proof.file, 'delivery')
+    if (!modal.open || !f.isConnected) return
+    message.textContent = 'Confirming delivery…'
+    await send('deliver', { id: +id, pod: proof.uploaded, tender: cents(d.tender) }, 'Delivery complete')
+  } finally {
+    proof.saving = false
+    message.textContent = ''
+    proof.sync()
+  }
+}

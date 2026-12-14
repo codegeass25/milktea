@@ -24,6 +24,11 @@ async function refresh() {
     S = next
     branchId = S.branch
     window.deliveryMap?.sync()
+    if (modal.open && $('.order-alerts', modal)) $('.order-alerts', modal).innerHTML = alertsBody()
+    if (rider && modal.open && modal.classList.contains('delivery-proof')) {
+      const job = order(Number($('form', modal).dataset.form.split('|')[1]))
+      if (!job?.mine || job.delivery !== 'On the way' || job.blocked) modal.close()
+    }
     put('branch', branchId)
     if (!token && customer && ['Account', 'Orders', 'Favorites', 'Rewards'].includes(page)) page = home
     render()

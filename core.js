@@ -446,21 +446,50 @@ clicks.install = async () => {
       '<p>On iPhone or iPad, open this page in Safari, tap Share and choose Add to Home Screen. On Android or desktop, open the browser menu and choose Install app or Add to Home screen when available.</p>',
     )
 }
+// Approval pauses fulfillment. Only POS execution closes the financial record.
+const pendingExecution = (o) => !!o.awaitingExecution || o.exception?.status === 'Approved'
+const needsReturn = (o) => ['Picked up', 'On the way', 'Failed'].includes(o.delivery)
+const isOpenOrder = (o) => !['Completed', 'Cancelled'].includes(o.state)
+const fulfillmentActive = (o) => isOpenOrder(o) && !pendingExecution(o)
+const riderJob = (o) =>
+  isOpenOrder(o) &&
+  o.delivery !== 'Returned' &&
+  (!o.blocked || o.mine) &&
+  (!pendingExecution(o) || needsReturn(o))
+const kitchenJob = (o) =>
+  ['Confirmed', 'Preparing', 'Ready'].includes(o.state) &&
+  !pendingExecution(o) &&
+  !needsReturn(o) &&
+  o.delivery !== 'Returned'
+function pendingText(o) {
+  if (needsReturn(o)) return 'Approved · Awaiting return to store'
+  if (['Submitted', 'Pending'].includes(o.remit)) return 'Approved · Settle COD first'
+  return 'Approved · Awaiting cashier'
+}
+function orderStatus(o) {
+  return pendingExecution(o) ? badge(pendingText(o), 'amber') : badge(o.state)
+}
+function currentAlerts() {
+  return (S.orders || []).filter((o) =>
+    rider ? riderJob(o) : pos ? fulfillmentActive(o) || pendingExecution(o) : fulfillmentActive(o),
+  )
+}
 function countFor(n) {
   const orders = S.orders || []
   if (n === 'Orders')
-    return orders.filter((o) => (pos ? o.state === 'New' : !['Completed', 'Cancelled'].includes(o.state)))
-      .length
+    return orders.filter((o) => fulfillmentActive(o) && (!pos || (o.state === 'New' && !o.blocked))).length
   if (n === 'Cart') return sum(cart, (x) => x.qty)
   if (n === 'Approvals') return S.exceptions.filter((x) => x.status === 'Requested').length
-  if (n === 'Payments') return orders.filter((x) => x.payment === 'Review' || x.remit === 'Submitted').length
-  if (n === 'My Deliveries')
-    return orders.filter((x) => x.mine && !['Completed', 'Cancelled'].includes(x.state)).length
+  if (n === 'Payments')
+    return orders.filter((x) => (x.payment === 'Review' && !x.blocked) || x.remit === 'Submitted').length
+  if (n === 'My Deliveries') return orders.filter((x) => x.mine && riderJob(x)).length
   if (n === 'Held carts') return S.holds.length
   if (kitchen && n.includes('Station'))
     return orders.filter(
       (x) =>
-        !['Ready', 'Completed'].includes(x.state) &&
+        kitchenJob(x) &&
+        !x.blocked &&
+        x.state !== 'Ready' &&
         x.lines.some((l) => l.tasks.includes(n.startsWith('Pizza') ? 'Pizza' : 'Milk tea')),
     ).length
   return 0
@@ -485,7 +514,7 @@ function navItem([n, i], dock = false) {
   )
 }
 function summary() {
-  const a = S.orders || []
+  const a = (S.orders || []).filter(kitchenJob)
   return (
     '<hr><h3>Order Summary</h3>' +
     ['Confirmed', 'Preparing', 'Ready']
@@ -496,7 +525,7 @@ function summary() {
         ),
       )
       .join('') +
-    row('Total Orders', a.filter((o) => o.state !== 'Completed').length, 'sumrow')
+    row('Total Orders', a.length, 'sumrow')
   )
 }
 function shell(body) {
@@ -542,7 +571,7 @@ function shell(body) {
  ${pos ? '<span class="status-pill">● ' + (online ? 'Online' : 'Offline') + '</span><span class="branch-pill">' + h(active?.name) + '</span>' : ''}
  ${admin ? '<div class="top-search">' + icon('Search') + '<input id="jump" list="modules" placeholder="Search workspaces…" aria-label="Search workspaces"><datalist id="modules">' + options(nav.map((x) => x[0])) + '</datalist></div>' : ''}
  ${customer && S.branches.length > 1 ? branchSelect() : ''}
- ${kitchen ? tap(sound ? 'Volume2' : 'VolumeX', 'sound', '', 'Sound alerts') + tap('Maximize', 'full', '', 'Full screen') + '<div class="now"><b id="clock">' + timeText(Date.now()) + '</b><small>' + dateText(Date.now(), { weekday: 'short', month: 'short', day: 'numeric' }) + '</small></div>' : tap('Bell', 'notifications', '', 'Notifications', 'square bell')}
+ ${kitchen ? tap(sound ? 'Volume2' : 'VolumeX', 'sound', '', 'Sound alerts') + tap('Maximize', 'full', '', 'Full screen') + '<div class="now"><b id="clock">' + timeText(Date.now()) + '</b><small>' + dateText(Date.now(), { weekday: 'short', month: 'short', day: 'numeric' }) + '</small></div>' : tap('Bell', 'notifications', '', 'Notifications', currentAlerts().length ? 'square bell has-alerts' : 'square bell')}
  ${customer ? tap('Ellipsis', 'more', '', 'More', 'square mobile-more') : ''}${account}</div></header>`
   return `<div class="workspace ${role}">${top}<aside>${customer || admin ? brand() : ''}<nav>${side}</nav><div class="sidefoot">${admin || customer ? branchSelect() : ''}${btn('Preferences', 'account', '', 'glass', 'Settings')}</div></aside>
  <main class="main">${body}</main><nav class="dock" aria-label="Primary">${dock}</nav></div>`
@@ -566,20 +595,31 @@ clicks.closeMore = () => {
 more.addEventListener('click', (e) => {
   if (e.target === more) clicks.closeMore()
 })
-clicks.notifications = () => {
-  const alerts = (S.orders || []).filter((o) => !['Completed', 'Cancelled'].includes(o.state))
-  pop(
-    'Notifications',
-    alerts
+function alertsBody() {
+  return (
+    currentAlerts()
       .map((o) =>
         row(
           '<b>' + number(o.id) + '</b><small>' + h(o.mode) + ' · ' + timeText(o.created) + '</small>',
-          badge(o.state) + (o.blocked ? badge('Under review') : ''),
+          orderStatus(o) +
+            (o.blocked && !pendingExecution(o) ? badge('Under review') : '') +
+            (pos && pendingExecution(o)
+              ? btn('View order', 'viewException', o.id, 'soft', 'ClipboardList')
+              : ''),
         ),
       )
-      .join('') || empty('All caught up'),
+      .join('') || empty('All caught up')
   )
 }
+clicks.viewException = (id) => {
+  if (pending) return go('Orders')
+  go('Orders')
+  orderFilter = 'Exceptions'
+  search = number(id)
+  render()
+}
+clicks.notifications = () =>
+  pop('Notifications', '<div class="stack order-alerts">' + alertsBody() + '</div>')
 clicks.full = () =>
   document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
 function download(data, name) {

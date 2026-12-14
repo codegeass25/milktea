@@ -225,7 +225,7 @@ function dashboard() {
     icon('ReceiptText') + ' Recent Orders',
     S.orders
       .slice(0, 5)
-      .map((o) => row(number(o.id) + ' <small>' + h(o.mode) + '</small>', badge(o.state)))
+      .map((o) => row(number(o.id) + ' <small>' + h(o.mode) + '</small>', orderStatus(o)))
       .join('') || empty('No recent orders'),
     view('View all', 'Orders'),
   )
@@ -724,6 +724,11 @@ function approvalList() {
               '<details><summary>Order details</summary>' +
               receipt(o) +
               '</details>' +
+              (e.status === 'Approved'
+                ? '<small>' +
+                  h(pendingText(o)) +
+                  '. The cashier must finish this in POS → Orders → Exceptions.</small>'
+                : '') +
               (e.status === 'Requested'
                 ? bar(
                     btn('Approve', 'review', o.id + '|yes', 'success', 'Check') +
@@ -855,7 +860,7 @@ function management() {
             dateText(o.created),
             h(o.source),
             h(o.mode),
-            badge(o.state),
+            orderStatus(o),
             badge(o.payment),
             badge(o.delivery),
             badge(o.remit),

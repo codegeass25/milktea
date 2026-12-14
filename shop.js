@@ -419,6 +419,10 @@ function updateTotals(f) {
 function showChange(f, total) {
   if (!$('#change', f)) return
   const diff = cents(f.elements.tender.value) + cents(f.elements.split?.value) - total
+  if (f.deliveryProof) {
+    $('#change', f).innerHTML = row(diff < 0 ? 'Remaining' : 'Change', cash(Math.abs(diff)))
+    return
+  }
   $('#change', f).textContent = (diff < 0 ? 'Remaining ' : 'Change ') + cash(Math.abs(diff))
 }
 async function cashData(d) {
@@ -534,7 +538,7 @@ function customerOrder(o) {
           : '') +
         (o.reason ? '<p>' + h(o.reason) + '</p>' : '') +
         (o.exception ? row(h(o.exception.type), badge(o.exception.status)) : '') +
-        (!stopped ? progress(o) : '') +
+        (!stopped && !o.blocked && !['Returned', 'Failed'].includes(o.delivery) ? progress(o) : '') +
         '<details><summary>Order details</summary>' +
         receipt(o) +
         '</details>' +
@@ -545,7 +549,7 @@ function customerOrder(o) {
             ? btn('Request cancellation', 'request', o.id, 'text')
             : ''),
     ),
-    badge(o.state),
+    orderStatus(o),
   )
 }
 clicks.request = (id) =>
