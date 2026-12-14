@@ -533,11 +533,12 @@ function deliveryCard(o) {
           h(o.name) +
           '</b><p>' +
           h(o.address) +
+          (o.landmark ? '<br>' + h(o.landmark) : '') +
           '</p><small>' +
           h(o.instructions) +
           '</small>' +
           bar(
-            `<a class="button soft" href="tel:${h(o.phone)}">${icon('Phone')} Call</a><a class="button soft" href="sms:${h(o.phone)}">${icon('MessageCircle')} SMS</a><a class="button primary" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(o.address)}">${icon('Navigation')} Navigate</a>`,
+            `<a class="button soft" href="tel:${h(o.phone)}">${icon('Phone')} Call</a><a class="button soft" href="sms:${h(o.phone)}">${icon('MessageCircle')} SMS</a>${btn('Navigate', 'navigateTrip', o.id, 'primary', 'Navigation')}`,
           ),
       )
     : ''
@@ -631,10 +632,18 @@ for (const [a, t] of Object.entries({
   submitRemit: 'Submit COD remittance',
 })) {
   clicks[a] = (id) =>
-    ask(t + '?', number(id) + ' · ' + cash(order(id).total), () =>
-      send(a, { id: +id }, t + ' recorded', () => {
-        if (a === 'accept') page = 'My Deliveries'
-      }),
+    ask(
+      t + '?',
+      number(id) +
+        ' · ' +
+        cash(order(id).total) +
+        (a === 'depart'
+          ? '<br>Share your GPS location with this customer during delivery. Keep the app open and the screen on.'
+          : ''),
+      () =>
+        send(a, { id: +id }, t + ' recorded', () => {
+          if (a === 'accept') page = 'My Deliveries'
+        }),
     )
 }
 clicks.deliver = (id) => {

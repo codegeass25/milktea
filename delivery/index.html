@@ -7,7 +7,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://milktea.mdmsportal.uk; connect-src 'self' https://milktea.mdmsportal.uk; base-uri 'self'; object-src 'none'; form-action 'self'"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https:; connect-src 'self' https://milktea.mdmsportal.uk wss://milktea.mdmsportal.uk ws://127.0.0.1:* ws://localhost:*; base-uri 'self'; object-src 'none'; form-action 'self'"
     />
     <title>BOBA &amp; SLICE • Delivery</title>
     <link rel="manifest" href="app.webmanifest" />
@@ -19,6 +19,9 @@
     <script defer src="../shop.js"></script>
     <script defer src="../operations.js"></script>
     <script defer src="../admin.js"></script>
+    <script defer src="../leaflet.js"></script>
+    <script defer src="../socket.io.min.js"></script>
+    <script defer src="../trip.js"></script>
     <script defer src="../app.js"></script>
   </head>
   <body data-role="delivery">

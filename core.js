@@ -288,6 +288,7 @@ async function upload(file, purpose, old = '') {
 }
 function reset() {
   serial++
+  window.deliveryMap?.stop()
   token = ''
   put('token', '')
   S = {}
@@ -421,6 +422,7 @@ clicks.profile = () => {
     field('Name', 'name', u.name) +
       field('Phone', 'phone', p.phone, 'tel', '') +
       area('Address', 'address', p.address) +
+      (customer && S.settings.zones.length ? window.deliveryMap.field() : '') +
       (rider ? field('Vehicle', 'vehicle', p.vehicle, 'text', '') : '') +
       field('Current password to change', 'old', '', 'password', 'autocomplete="current-password"') +
       field('New password', 'password', '', 'password', 'minlength="12" autocomplete="new-password"') +
@@ -428,7 +430,8 @@ clicks.profile = () => {
     'profile',
   )
 }
-forms.profile = (d) => send('profile', d, 'Profile updated')
+forms.profile = (d, f) =>
+  send('profile', customer ? { ...d, ...window.deliveryMap.fields(f, false) } : d, 'Profile updated')
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault()
   installPrompt = e

@@ -336,6 +336,7 @@ function modeFields(mode) {
           S.settings.zones.map((z) => [z.name, z.name + ' · ' + cash(z.fee)]),
         ) +
         area('Delivery address', 'address', p.address, 'required') +
+        (customer ? window.deliveryMap.field() : '') +
         field('Phone', 'phone', p.phone, 'tel')
       : mode === 'Dine-in'
         ? field('Table number', 'table')
@@ -429,7 +430,8 @@ async function cashData(d) {
     reference: d.reference,
   }
 }
-forms.checkout = async (d) => {
+forms.checkout = async (d, f) => {
+  if (customer && d.mode === 'Delivery') Object.assign(d, window.deliveryMap.fields(f, true))
   const t = totals(d)
   if (t.invalid) throw Error('Check the voucher code or minimum')
   if (d.discount && d.code) throw Error('Choose one discount or voucher')
@@ -527,6 +529,9 @@ function customerOrder(o) {
         (o.scheduled ? ' · Scheduled ' + dateText(o.scheduled) : '') +
         '</small>' +
         (o.mode === 'Delivery' ? row('Delivery', badge(o.delivery)) : '') +
+        (o.delivery === 'On the way' && !stopped && !o.blocked
+          ? btn('Track rider', 'trackRider', o.id, 'primary wide', 'Navigation')
+          : '') +
         (o.reason ? '<p>' + h(o.reason) + '</p>' : '') +
         (o.exception ? row(h(o.exception.type), badge(o.exception.status)) : '') +
         (!stopped ? progress(o) : '') +

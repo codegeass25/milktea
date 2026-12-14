@@ -1,7 +1,7 @@
 // All five registrations have their own scope and cache. Only explicitly
 // listed, static GETs may enter it, including the app's own index.
 const prefix = 'boba:' + self.registration.scope + ':' + role + ':'
-const version = prefix + '1.0.0'
+const version = prefix + '1.1.0'
 const allowed = new Set(shell.map((p) => new URL(p, self.location.href).href))
 self.addEventListener('install', (event) =>
   event.waitUntil(

@@ -23,6 +23,7 @@ async function refresh() {
       return
     S = next
     branchId = S.branch
+    window.deliveryMap?.sync()
     put('branch', branchId)
     if (!token && customer && ['Account', 'Orders', 'Favorites', 'Rewards'].includes(page)) page = home
     render()
